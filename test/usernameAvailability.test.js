@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const User = require("../src/models/User");
 const userController = require("../src/controllers/userController");
+const authRoutes = require("../src/routes/authRoutes");
 const userRoutes = require("../src/routes/userRoutes");
 
 const invokeController = (controller, req) => new Promise((resolve, reject) => {
@@ -91,4 +92,24 @@ test("username availability route is registered before public username routes", 
   assert.notEqual(availabilityIndex, -1);
   assert.ok(availabilityIndex < routePaths.indexOf("/:username/profile"));
   assert.ok(availabilityIndex < routePaths.indexOf("/:username"));
+});
+
+test("sign-up availability checks all accounts without requiring a user", async () => {
+  const route = authRoutes.stack.find((layer) => layer.route?.path === "/username-availability").route;
+  assert.equal(route.methods.get, true);
+
+  const originalExists = User.exists;
+  User.exists = async (filter) => {
+    assert.deepEqual(filter, { username: "taken.name" });
+    return { _id: "registered-user-id" };
+  };
+
+  try {
+    const { payload } = await invokeController(userController.usernameAvailability, {
+      query: { username: "TAKEN.NAME" },
+    });
+    assert.deepEqual(payload.data, { username: "taken.name", available: false });
+  } finally {
+    User.exists = originalExists;
+  }
 });

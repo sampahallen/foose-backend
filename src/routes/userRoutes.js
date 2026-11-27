@@ -8,6 +8,8 @@ const { singleImage } = require("../middleware/uploadMiddleware");
 const { emailChangeLimiter } = require("../middleware/rateLimitMiddleware");
 const { isDisposableEmail } = require("../utils/email");
 
+const usernameAvailabilityQuerySchema = require("../utils/usernameAvailabilitySchema");
+
 const router = express.Router();
 const newAccountEmail = z
   .string()
@@ -17,13 +19,6 @@ const newAccountEmail = z
   .refine((email) => !isDisposableEmail(email), {
     message: "Disposable or temporary email addresses are not allowed",
   });
-const usernameAvailabilityQuerySchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .regex(/^[a-zA-Z0-9_.]{3,20}$/)
-    .transform((username) => username.toLowerCase()),
-}).strict();
 const profileContentQuerySchema = z.object({
   type: z.enum(["finspo", "listings", "events"]),
   page: z.coerce.number().int().min(1).default(1),

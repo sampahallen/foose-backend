@@ -1,6 +1,8 @@
 const express = require("express");
 const { z } = require("zod");
 const controller = require("../controllers/authController");
+const { usernameAvailability } = require("../controllers/userController");
+const usernameAvailabilitySchema = require("../utils/usernameAvailabilitySchema");
 const auth = require("../middleware/authMiddleware");
 const validate = require("../middleware/validateMiddleware");
 const { authLimiter, verificationEmailLimiter } = require("../middleware/rateLimitMiddleware");
@@ -36,6 +38,17 @@ const registerBodySchema = z.object({
     city: z.string().trim().min(2),
   }),
 });
+
+router.get(
+  "/username-availability",
+  authLimiter,
+  validate(z.object({
+    body: z.any().optional(),
+    params: z.object({}),
+    query: usernameAvailabilitySchema,
+  })),
+  usernameAvailability,
+);
 
 router.get("/oauth/google", authLimiter, controller.startGoogleOAuth);
 router.get("/oauth/facebook", authLimiter, controller.startFacebookOAuth);

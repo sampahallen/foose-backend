@@ -40,10 +40,9 @@ exports.usernameAvailability = asyncHandler(async (req, res) => {
   const username = String(req.validated?.query?.username ?? req.query.username)
     .trim()
     .toLowerCase();
-  const existingUser = await User.exists({
-    username,
-    _id: { $ne: req.user.id },
-  });
+  const filter = { username };
+  if (req.user?.id) filter._id = { $ne: req.user.id };
+  const existingUser = await User.exists(filter);
 
   return success(
     res,

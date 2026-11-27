@@ -52,6 +52,13 @@ const kycSchema = new Schema(
       type: String,
       default: "",
     },
+    correctionRequest: {
+      type: new Schema({
+        fields: { type: [String], enum: require("../utils/kycCorrections").correctionFields },
+        note: { type: String, default: "" },
+      }, { _id: false }),
+      default: undefined,
+    },
     submissionCount: {
       type: Number,
       default: 0,

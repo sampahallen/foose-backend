@@ -99,6 +99,7 @@ const uploadToS3 =
         req.fileUrls.push(url);
         req.fileUploads.push({
           fieldname: file.fieldname,
+          key,
           mimetype: file.mimetype,
           originalname: file.originalname,
           url,
@@ -186,14 +187,13 @@ const finspoImages = [
 ];
 
 /** KYC: multipart fields `idImg` + `selfie` → memory → S3 `kyc/` → URLs on `req.fileUrlMap` */
-const kycDocuments = [
-  upload(10).fields([
-    { name: "idImg", maxCount: 1 },
-    { name: "idBackImg", maxCount: 1 },
-    { name: "selfie", maxCount: 1 },
-  ]),
-  uploadToS3("kyc"),
-];
+const parseKycDocuments = upload(10).fields([
+  { name: "idImg", maxCount: 1 },
+  { name: "idBackImg", maxCount: 1 },
+  { name: "selfie", maxCount: 1 },
+]);
+const uploadKycDocuments = uploadToS3("kyc");
+const kycDocuments = [parseKycDocuments, uploadKycDocuments];
 
 const shopImages = [
   upload(5).fields([
@@ -230,6 +230,8 @@ module.exports = {
   finspoImages,
   listingImages,
   kycDocuments,
+  parseKycDocuments,
+  uploadKycDocuments,
   orderDispatchBill,
   orderReportEvidence,
   shopImages,

@@ -3,7 +3,10 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { MongoClient } = require("mongodb");
 
-const PORT = 27018;
+const PORT = Number(process.env.LOCAL_MONGO_PORT ?? "27018");
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+  throw new Error("LOCAL_MONGO_PORT must be a port from 1 to 65535.");
+}
 const REPLICA_SET = "rs0";
 const backendRoot = path.resolve(__dirname, "..");
 const localMongoRoot = path.join(backendRoot, ".local-mongodb-rs");

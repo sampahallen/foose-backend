@@ -1,3 +1,5 @@
+const { withTransaction } = require("../utils/withTransaction");
+const { validateCorrectionFields } = require("../utils/kycCorrections");
 const Bargain = require("../models/Bargain");
 const DigiShop = require("../models/DigiShop");
 const FinspoComment = require("../models/FinspoComment");
@@ -26,7 +28,7 @@ const {
   syncListingSearchDocument,
 } = require("../services/searchIndexService");
 
-const APPROVED_KYC_ID_TYPES = ["Ghana Card", "Passport", "Driving License"];
+const REVIEWED_KYC_ID_TYPES = ["Ghana Card", "Passport", "Driving License"];
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -454,14 +456,14 @@ exports.pendingKyc = asyncHandler(async (req, res) => {
   return success(res, { records }, "Pending KYC loaded");
 });
 
-exports.approvedKyc = asyncHandler(async (req, res) => {
+const listReviewedKyc = (status, message) => asyncHandler(async (req, res) => {
   const query = req.validated?.query || req.query;
   const page = positiveInt(query.page, 1, 100000);
   const limit = positiveInt(query.limit, 50, 50);
   const search = String(query.search || "").trim();
-  const filter = { status: "approved" };
+  const filter = { status };
 
-  if (APPROVED_KYC_ID_TYPES.includes(query.idType)) {
+  if (REVIEWED_KYC_ID_TYPES.includes(query.idType)) {
     filter.idType = query.idType;
   }
 
@@ -527,9 +529,12 @@ exports.approvedKyc = asyncHandler(async (req, res) => {
       records,
       total,
     },
-    "Approved KYC loaded",
+    message,
   );
 });
+
+exports.approvedKyc = listReviewedKyc("approved", "Approved KYC loaded");
+exports.rejectedKyc = listReviewedKyc("rejected", "Rejected KYC loaded");
 
 exports.getKyc = asyncHandler(async (req, res) => {
   const kyc = await KYC.findById(req.params.kycId).populate(
@@ -546,17 +551,22 @@ exports.approveKyc = asyncHandler(async (req, res) => {
   const kyc = await KYC.findById(req.params.kycId).populate("userId");
   if (!kyc) throw httpError(404, "KYC record not found");
 
-  kyc.status = "approved";
-  kyc.rejectionReason = "";
-  kyc.reviewedAt = new Date();
-  kyc.reviewedBy = req.user.id;
-  await kyc.save();
+  if (req.body?.submissionCount !== undefined && req.body.submissionCount !== kyc.submissionCount) {
+    throw httpError(409, "This submission has changed. Reload the record.");
+  }
 
-  const user = await User.findByIdAndUpdate(
-    kyc.userId._id,
-    { isKycVerified: true, kycId: kyc._id },
-    { new: true },
-  );
+  const { kyc: approved, user } = await withTransaction(async (session) => {
+    const approved = await KYC.findOneAndUpdate(
+      { _id: kyc._id, status: kyc.status, submissionCount: kyc.submissionCount, "correctionRequest.fields.0": { $exists: false } },
+      { $set: { status: "approved", rejectionReason: "", reviewedAt: new Date(), reviewedBy: req.user.id } },
+      { new: true, session },
+    );
+    if (!approved) throw httpError(409, "This verification changed or has outstanding corrections.");
+    const user = await User.findByIdAndUpdate(
+      kyc.userId._id, { isKycVerified: true, kycId: kyc._id }, { new: true, session },
+    );
+    return { kyc: approved, user };
+  });
 
   await sendKycApprovedEmail(user);
   await createNotification({
@@ -567,37 +577,46 @@ exports.approveKyc = asyncHandler(async (req, res) => {
     link: "/account/kyc",
   });
 
-  return success(res, { kyc }, "KYC approved");
+  return success(res, { kyc: approved }, "KYC approved");
 });
 
 exports.rejectKyc = asyncHandler(async (req, res) => {
-  const kyc = await KYC.findById(req.params.kycId).populate("userId");
-  if (!kyc) throw httpError(404, "KYC record not found");
+  const { fields, note, submissionCount } = req.body;
+  const { kyc, user } = await withTransaction(async (session) => {
+    const current = await KYC.findById(req.params.kycId).session(session);
+    if (!current) throw httpError(404, "KYC record not found");
+    if (current.status !== "pending" || current.submissionCount !== submissionCount) {
+      throw httpError(409, "This submission is no longer pending review. Reload the record.");
+    }
+    validateCorrectionFields(fields, current.idType);
 
-  const rejectionReason = String(req.body.reason || "").trim();
-
-  kyc.status = "rejected";
-  kyc.rejectionReason = rejectionReason;
-  kyc.reviewedAt = new Date();
-  kyc.reviewedBy = req.user.id;
-  await kyc.save();
-
-  const user = await User.findByIdAndUpdate(
-    kyc.userId._id,
-    { isKycVerified: false, kycId: kyc._id },
-    { new: true },
-  );
-
-  await sendKycRejectedEmail(user, rejectionReason);
-  await createNotification({
-    userId: user._id,
-    type: "kyc",
-    title: "KYC rejected",
-    body: rejectionReason || "Your KYC submission was rejected. Please review your details and resubmit.",
-    link: "/account/kyc",
+    const kyc = await KYC.findOneAndUpdate(
+      { _id: current._id, status: "pending", submissionCount },
+      { $set: { status: "rejected", correctionRequest: { fields, note }, rejectionReason: "", reviewedAt: new Date(), reviewedBy: req.user.id } },
+      { new: true, runValidators: true, session },
+    );
+    if (!kyc) throw httpError(409, "This submission is no longer pending review.");
+    const user = await User.findByIdAndUpdate(
+      current.userId, { isKycVerified: false, kycId: kyc._id }, { new: true, session },
+    );
+    return { kyc, user };
   });
 
-  return success(res, { kyc }, "KYC rejected");
+  const notifications = await Promise.allSettled([
+    sendKycRejectedEmail(user),
+    createNotification({
+      userId: user._id,
+      type: "kyc",
+      title: "KYC corrections requested",
+      body: "Open your verification to see what needs to be corrected.",
+      link: "/account/kyc",
+    }),
+  ]);
+  for (const result of notifications) {
+    if (result.status === "rejected") console.error("Unable to deliver KYC correction notification", result.reason?.name);
+  }
+
+  return success(res, { kyc }, "KYC corrections requested");
 });
 
 exports.flaggedListings = asyncHandler(async (req, res) => {

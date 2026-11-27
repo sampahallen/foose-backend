@@ -1,5 +1,6 @@
 const express = require("express");
 const { z } = require("zod");
+const { correctionFields } = require("../utils/kycCorrections");
 const { STAFF_ROLE_KEYS } = require("../constants/roles");
 const { USER_REPORT_REASONS, USER_REPORT_STATUSES } = require("../constants/userReports");
 const controller = require("../controllers/adminController");
@@ -93,34 +94,47 @@ router.delete(
   controller.demoteUser,
 );
 router.get("/kyc/pending", canReviewKyc, controller.pendingKyc);
-router.get(
-  "/kyc/approved",
-  canReviewKyc,
-  validate(
-    z.object({
-      body: z.object({}).optional().default({}),
-      params: z.object({}),
-      query: z.object({
-        idType: z.enum(["Ghana Card", "Passport", "Driving License"]).optional(),
-        limit: z.string().optional(),
-        page: z.string().optional(),
-        phoneVerified: z.enum(["true", "false"]).optional(),
-        reviewedWithin: z.enum(["7", "30", "90"]).optional(),
-        search: z.string().max(120).optional(),
-        sort: z.enum(["newest", "oldest"]).optional(),
+for (const [status, handler] of [
+  ["approved", controller.approvedKyc],
+  ["rejected", controller.rejectedKyc],
+]) {
+  router.get(
+    `/kyc/${status}`,
+    canReviewKyc,
+    validate(
+      z.object({
+        body: z.object({}).optional().default({}),
+        params: z.object({}),
+        query: z.object({
+          idType: z.enum(["Ghana Card", "Passport", "Driving License"]).optional(),
+          limit: z.string().optional(),
+          page: z.string().optional(),
+          phoneVerified: z.enum(["true", "false"]).optional(),
+          reviewedWithin: z.enum(["7", "30", "90"]).optional(),
+          search: z.string().max(120).optional(),
+          sort: z.enum(["newest", "oldest"]).optional(),
+        }),
       }),
-    }),
-  ),
-  controller.approvedKyc,
-);
+    ),
+    handler,
+  );
+}
 router.get("/kyc/:kycId", canReviewKyc, controller.getKyc);
-router.put("/kyc/:kycId/approve", canReviewKyc, controller.approveKyc);
+router.put("/kyc/:kycId/approve", canReviewKyc, validate(z.object({
+  body: z.object({ submissionCount: z.number().int().nonnegative().optional() }).optional(),
+  params: z.object({ kycId: z.string().min(1) }),
+  query: z.object({}),
+})), controller.approveKyc);
 router.put(
   "/kyc/:kycId/reject",
   canReviewKyc,
   validate(
     z.object({
-      body: z.object({ reason: z.string().trim().max(1000).optional().default("") }).optional().default({}),
+      body: z.object({
+        fields: z.array(z.enum(correctionFields)).min(1).max(correctionFields.length),
+        note: z.string().trim().max(1000).optional().default(""),
+        submissionCount: z.number().int().nonnegative(),
+      }).strict(),
       params: z.object({ kycId: z.string().min(1) }),
       query: z.object({}),
     }),
