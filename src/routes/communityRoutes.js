@@ -23,6 +23,7 @@ const eventBody = z.object({
 
 const galleryBody = z.object({
   caption: z.string().optional(),
+  listingTags: z.string().max(12000).optional(),
   imageOrder: z.string().max(12000).optional(),
   tags: z.any().optional(),
 }).strict();
@@ -180,6 +181,7 @@ router.post(
   controller.toggleFinspoCommentLike,
 );
 router.get("/gallery/:id/like", auth, controller.getLikeStatus);
+router.get("/gallery/:id/shop-the-look", optionalAuth, controller.getShopTheLook);
 router.get("/gallery/:id", optionalAuth, controller.getGalleryPost);
 router.post(
   "/gallery",

@@ -103,9 +103,9 @@ test("restore snapshots re-enter hashtag counts without mutating the restored po
 test("gallery updates only look up active owner posts", async () => {
   const originalFindOne = GalleryPost.findOne;
   let receivedQuery;
-  GalleryPost.findOne = async (query) => {
+  GalleryPost.findOne = (query) => {
     receivedQuery = query;
-    return null;
+    return { select: async () => null };
   };
 
   try {

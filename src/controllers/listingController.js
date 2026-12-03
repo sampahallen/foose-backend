@@ -306,6 +306,7 @@ exports.getMyListings = asyncHandler(async (req, res) => {
     const pattern = new RegExp(escapeRegex(q.search), "i");
     filter.$or = MY_LISTINGS_SEARCH_FIELDS.map((field) => ({ [field]: pattern }));
   }
+  if (q.visibility === "marketplace") filter.visibility = { $ne: "event" };
   if (q.dateFrom || q.dateTo) {
     filter.createdAt = {};
     if (q.dateFrom) filter.createdAt.$gte = new Date(`${q.dateFrom}T00:00:00.000Z`);
