@@ -51,6 +51,7 @@ const listingBody = z.object({
 }).strict();
 
 const myListingsQuerySchema = z.object({
+  visibility: z.enum(["marketplace"]).optional(),
   status: z.enum(["active", "sold", "draft"]).optional(),
   page: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().positive().max(100).optional(),

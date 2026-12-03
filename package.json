@@ -45,5 +45,9 @@
     "redis": "^5.12.1",
     "socket.io": "^4.8.3",
     "zod": "^4.4.3"
+  },
+  "allowScripts": {
+    "bcrypt@6.0.0": true,
+    "fsevents@2.3.3": true
   }
 }

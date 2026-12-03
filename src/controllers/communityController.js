@@ -1,3 +1,4 @@
+const { eligibleListings, resolveListingTags } = require("../services/finspoListingService");
 const Event = require("../models/Event");
 const DigiShop = require("../models/DigiShop");
 const FinspoComment = require("../models/FinspoComment");
@@ -510,8 +511,24 @@ exports.listGallery = asyncHandler(async (req, res) => {
   return success(res, data);
 });
 
+exports.getShopTheLook = asyncHandler(async (req, res) => {
+  if (!/^[a-f\d]{24}$/i.test(req.params.id)) throw httpError(404, "Gallery post not found");
+  const post = await GalleryPost.findById(req.params.id)
+    .select("userId isArchived archivedAt archiveDeleteAt createdAt +listingTags").lean();
+  if (!post || isArchivedFinspoExpired(post) ||
+      (post.isArchived && String(post.userId) !== String(req.user?.id || ""))) {
+    throw httpError(404, "Gallery post not found");
+  }
+  const tags = post.isArchived ? [] : post.listingTags || [];
+  const listings = await eligibleListings(post.userId, tags.map((tag) => tag.listingId));
+  const byId = new Set(listings.map((listing) => String(listing._id)));
+  res.set("Cache-Control", "no-store");
+  return success(res, { tags: tags.filter((tag) => byId.has(String(tag.listingId))), listings });
+});
+
 exports.getGalleryPost = asyncHandler(async (req, res) => {
   const post = await GalleryPost.findById(req.params.id)
+    .select("+listingTags")
     .populate("userId", "name username profilePhoto isKycVerified")
     .lean();
 
@@ -536,6 +553,8 @@ exports.getGalleryPost = asyncHandler(async (req, res) => {
   if (!post.isArchived) {
     void GalleryPost.updateOne({ _id: post._id }, { $inc: { views: 1 } }).catch(() => undefined);
   }
+
+  if (String(ownerId || "") !== String(req.user?.id || "")) delete post.listingTags;
 
   const serializedPost = post.isArchived
     ? {
@@ -994,6 +1013,7 @@ exports.createGalleryPost = asyncHandler(async (req, res) => {
     images,
     caption: req.body.caption,
     tags,
+    listingTags: await resolveListingTags(req.body.listingTags, images, [], req.user.id),
   });
 
   await syncFinspoHashtags(null, post);
@@ -1010,7 +1030,7 @@ exports.updateGalleryPost = asyncHandler(async (req, res) => {
     _id: req.params.id,
     userId: req.user.id,
     isArchived: { $ne: true },
-  });
+  }).select("+listingTags");
 
   if (!post) {
     throw httpError(404, "Gallery post not found");
@@ -1041,6 +1061,11 @@ exports.updateGalleryPost = asyncHandler(async (req, res) => {
     post.images = [post.imageUrl];
   }
 
+  if (req.body.listingTags !== undefined || (post.isModified("images") && post.listingTags?.length)) {
+    post.listingTags = await resolveListingTags(
+      req.body.listingTags, currentFinspoImages(post), post.listingTags || [], req.user.id,
+    );
+  }
   await post.save();
   await syncFinspoHashtags(previousPost, post);
   await runSearchSync(`finspo:${post._id}:update`, () =>

@@ -22,6 +22,16 @@ const galleryPostSchema = new Schema(
         `A Finspo post must have between 1 and ${MAX_FINSPO_IMAGES} images`,
       ],
     },
+    listingTags: {
+      type: [new Schema({
+        imageUrl: String,
+        listingId: { type: Schema.Types.ObjectId, ref: "Listing" },
+        x: Number,
+        y: Number,
+      }, { _id: false })],
+      select: false,
+      default: undefined,
+    },
     caption: {
       type: String,
       trim: true,
